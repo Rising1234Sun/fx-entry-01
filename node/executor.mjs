@@ -354,13 +354,34 @@ export async function submitChunkOrder({
       ledger.data.ordersTagged += 1;
       ledger.save();
       const ord = res?.order ?? {};
+      const orderId = ord.id || res?.receipt?.order_id || '';
+      let filledQty = Number(ord.filled_qty ?? 0);
+      let status = String(ord.status || 'accepted');
+
+      // predicted.gg settles FX market orders asynchronously (~250ms delay_ms).
+      // Poll GET /v1/orders/{id} briefly to capture real settled filled_qty.
+      if (orderId && (status === 'accepted' || status === 'new' || status === 'pending')) {
+        for (let poll = 0; poll < 3; poll += 1) {
+          await sleep(poll === 0 ? 450 : 350);
+          try {
+            const latest = await client.get(`/v1/orders/${encodeURIComponent(orderId)}`);
+            const o2 = latest?.order ?? latest ?? {};
+            if (o2.status) status = String(o2.status);
+            if (o2.filled_qty !== undefined) filledQty = Number(o2.filled_qty);
+            if (status !== 'accepted' && status !== 'new' && status !== 'pending') break;
+          } catch {
+            break;
+          }
+        }
+      }
+
       return {
         ok: true,
-        orderId: ord.id || res?.receipt?.order_id || '',
+        orderId,
         clientOrderId,
         requestedQty: Number(qtyStr),
-        filledQty: Number(ord.filled_qty ?? 0),
-        status: String(ord.status || 'accepted'),
+        filledQty: Number.isFinite(filledQty) ? filledQty : 0,
+        status,
       };
     } catch (err) {
       const msg = `${err.code || ''} ${err.message || ''}`.toLowerCase();
@@ -403,7 +424,7 @@ export async function flattenAllPositionsVerified({
   ledger,
   catalog,
   midPrices,
-  maxPasses = 12,
+  maxPasses = 25,
 }) {
   let totalFills = 0;
   for (let pass = 0; pass < maxPasses; pass += 1) {
@@ -573,7 +594,7 @@ export async function reconcileToTargetWeights({
   // Execute all close/reduce actions first
   for (const act of actions) {
     let remQty = act.deltaQty;
-    for (let step = 0; step < 8 && remQty >= act.info.minQty; step += 1) {
+    for (let step = 0; step < 22 && remQty >= act.info.minQty; step += 1) {
       const maxChunkQty = maxChunkUsd / Math.max(act.uVal, 0.01);
       const q = remQty <= maxChunkQty ? remQty : maxChunkQty;
       const res = await submitChunkOrder({
@@ -651,7 +672,7 @@ export async function reconcileToTargetWeights({
     const side = targetW > 0 ? 'buy' : 'sell';
     let thinFills = 0;
 
-    for (let step = 0; step < 8 && remQty >= inst.minQty; step += 1) {
+    for (let step = 0; step < 22 && remQty >= inst.minQty; step += 1) {
       const maxChunkQty = (eq2 * HARD_RISK_LIMITS.maxOrderEquityFrac) / Math.max(uVal, 0.01);
       const q = remQty <= maxChunkQty ? remQty : maxChunkQty;
       const res = await submitChunkOrder({
