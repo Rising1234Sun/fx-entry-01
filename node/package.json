@@ -1,0 +1,14 @@
+{
+  "name": "fx-entry-01-runner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test bot.test.mjs",
+    "start": "node bot.mjs",
+    "bind": "node bind.mjs"
+  }
+}
