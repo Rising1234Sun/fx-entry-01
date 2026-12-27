@@ -346,3 +346,34 @@ test('Rule 13: Anti-liquidation proximity guard triggers before cliff', () => {
   assert.equal(danger.danger, true);
   assert.equal(danger.symbol, 'EUR-USD.MASSIVE_FX');
 });
+
+test('Rule 14: Async HTTP 202 accepted order polls GET /v1/orders/{id} to capture settled fill', async () => {
+  let polled = 0;
+  const client = new PredictedClient('https://api.predicted.gg', 'ct_sk_test', async (url, init) => {
+    if (init.method === 'POST' && url.endsWith('/v1/orders')) {
+      return mockResponse(202, {
+        order: { id: 'ord_async1', filled_qty: '0', status: 'accepted' },
+        receipt: { order_id: 'ord_async1' },
+      });
+    }
+    if (init.method === 'GET' && url.endsWith('/v1/orders/ord_async1')) {
+      polled += 1;
+      return mockResponse(200, { id: 'ord_async1', filled_qty: '20000', status: 'filled' });
+    }
+    throw new Error(`Unexpected ${init.method} ${url}`);
+  });
+  const ledger = new SlotLedger(null, 'cafe1234');
+  const res = await submitChunkOrder({
+    client,
+    ledger,
+    symbol: 'USD-CAD.MASSIVE_FX',
+    side: 'buy',
+    qty: 20000,
+    qtyIncrement: 1,
+    minQty: 1,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(polled, 1);
+  assert.equal(res.filledQty, 20000);
+  assert.equal(res.status, 'filled');
+});
