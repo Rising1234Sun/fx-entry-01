@@ -1,6 +1,6 @@
 // Orthogonal slot configurations and FX instrument metadata for predicted-forex-week-01.
 
-export const DEFAULT_SLOT = 'F1';
+export const DEFAULT_SLOT = 'F5';
 
 export const BASE_PAIRS = [
   'EUR-USD',
