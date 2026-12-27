@@ -113,14 +113,16 @@ function stratHystFade(closesMap, curWeights, profile) {
     const vol = dailyVol(arr, 24);
     const cur = curWeights[pair] ?? 0;
 
+    const targetMag = Math.min(profile.maxPairWeight, 0.0055 / vol);
+
     if (cur > 0.05) {
-      out[pair] = z >= 0.15 || z < -2.65 ? 0 : cur;
+      out[pair] = z >= 0.15 || z < -2.65 ? 0 : Math.max(cur, targetMag);
     } else if (cur < -0.05) {
-      out[pair] = z <= -0.15 || z > 2.65 ? 0 : cur;
+      out[pair] = z <= -0.15 || z > 2.65 ? 0 : -Math.max(Math.abs(cur), targetMag);
     } else if (z >= 1.15 && z <= 2.05) {
-      out[pair] = -Math.min(profile.maxPairWeight, 0.0055 / vol);
+      out[pair] = -targetMag;
     } else if (z <= -1.15 && z >= -2.05) {
-      out[pair] = +Math.min(profile.maxPairWeight, 0.0055 / vol);
+      out[pair] = +targetMag;
     }
   }
   return out;
@@ -142,14 +144,16 @@ function stratSlowTrend(closesMap, curWeights, profile) {
     const sig = es > 0 ? (ef - es) / (es * vol) : 0;
     const cur = curWeights[pair] ?? 0;
 
+    const targetMag = Math.min(profile.maxPairWeight, 0.0065 / vol);
+
     if (cur > 0.05) {
-      if (sig >= -0.10) cands.push({ score: Math.abs(sig) + 0.5, pair, w: cur });
+      if (sig >= -0.10) cands.push({ score: Math.abs(sig) + 0.5, pair, w: Math.max(cur, targetMag) });
     } else if (cur < -0.05) {
-      if (sig <= 0.10) cands.push({ score: Math.abs(sig) + 0.5, pair, w: cur });
+      if (sig <= 0.10) cands.push({ score: Math.abs(sig) + 0.5, pair, w: -Math.max(Math.abs(cur), targetMag) });
     } else if (sig > 0.55 && r48 > 0.35 * vol) {
-      cands.push({ score: sig, pair, w: Math.min(profile.maxPairWeight, 0.0065 / vol) });
+      cands.push({ score: sig, pair, w: targetMag });
     } else if (sig < -0.55 && r48 < -0.35 * vol) {
-      cands.push({ score: -sig, pair, w: -Math.min(profile.maxPairWeight, 0.0065 / vol) });
+      cands.push({ score: -sig, pair, w: -targetMag });
     }
   }
   cands.sort((a, b) => b.score - a.score);
@@ -194,14 +198,15 @@ function stratXsHyst(closesMap, curWeights, profile) {
     const v = xs[c];
     const cur = curWeights[pair] ?? 0;
     const curCcy = cur * sign;
+    const targetMag = Math.min(profile.maxPairWeight, 0.0070 / vols[c]);
     if (curCcy < -0.05) {
-      out[pair] = v <= 0.05 || v > 2.6 ? 0 : cur;
+      out[pair] = v <= 0.05 || v > 2.6 ? 0 : -sign * Math.max(Math.abs(cur), targetMag);
     } else if (curCcy > 0.05) {
-      out[pair] = v >= -0.05 || v < -2.6 ? 0 : cur;
+      out[pair] = v >= -0.05 || v < -2.6 ? 0 : +sign * Math.max(Math.abs(cur), targetMag);
     } else if (v >= 0.60 && v <= 2.10) {
-      out[pair] = -sign * Math.min(profile.maxPairWeight, 0.0070 / vols[c]);
+      out[pair] = -sign * targetMag;
     } else if (v <= -0.60 && v >= -2.10) {
-      out[pair] = +sign * Math.min(profile.maxPairWeight, 0.0070 / vols[c]);
+      out[pair] = +sign * targetMag;
     }
   }
   return out;
@@ -220,14 +225,15 @@ function stratTurboXs(closesMap, curWeights, profile) {
     const v = xs[c];
     const cur = curWeights[pair] ?? 0;
     const curCcy = cur * sign;
+    const targetMag = Math.min(profile.maxPairWeight, 0.0110 / vols[c]);
     if (curCcy < -0.05) {
-      out[pair] = v <= -0.05 || v > 2.5 ? 0 : cur;
+      out[pair] = v <= -0.05 || v > 2.5 ? 0 : -sign * Math.max(Math.abs(cur), targetMag);
     } else if (curCcy > 0.05) {
-      out[pair] = v >= 0.05 || v < -2.5 ? 0 : cur;
+      out[pair] = v >= 0.05 || v < -2.5 ? 0 : +sign * Math.max(Math.abs(cur), targetMag);
     } else if (v >= 0.65 && v <= 2.05) {
-      out[pair] = -sign * Math.min(profile.maxPairWeight, 0.0110 / vols[c]);
+      out[pair] = -sign * targetMag;
     } else if (v <= -0.65 && v >= -2.05) {
-      out[pair] = +sign * Math.min(profile.maxPairWeight, 0.0110 / vols[c]);
+      out[pair] = +sign * targetMag;
     }
   }
   return out;
@@ -249,15 +255,16 @@ function stratTurboTrend(closesMap, curWeights, profile) {
     const vol = dailyVol(arr, 48);
     const sig = es > 0 ? (ef - es) / (es * vol) : 0;
     const cur = curWeights[pair] ?? 0;
+    const targetMag = Math.min(profile.maxPairWeight, 0.014 / vol);
 
     if (cur > 0.05) {
-      if (ef >= em && sig >= 0) cands.push({ score: Math.abs(sig) + 1.0, pair, w: cur });
+      if (ef >= em && sig >= 0) cands.push({ score: Math.abs(sig) + 1.0, pair, w: Math.max(cur, targetMag) });
     } else if (cur < -0.05) {
-      if (ef <= em && sig <= 0) cands.push({ score: Math.abs(sig) + 1.0, pair, w: cur });
+      if (ef <= em && sig <= 0) cands.push({ score: Math.abs(sig) + 1.0, pair, w: -Math.max(Math.abs(cur), targetMag) });
     } else if (ef > em && em > es && sig > 0.70 && r48 > 0.45 * vol) {
-      cands.push({ score: sig, pair, w: Math.min(profile.maxPairWeight, 0.014 / vol) });
+      cands.push({ score: sig, pair, w: targetMag });
     } else if (ef < em && em < es && sig < -0.70 && r48 < -0.45 * vol) {
-      cands.push({ score: -sig, pair, w: -Math.min(profile.maxPairWeight, 0.014 / vol) });
+      cands.push({ score: -sig, pair, w: -targetMag });
     }
   }
   cands.sort((a, b) => b.score - a.score);

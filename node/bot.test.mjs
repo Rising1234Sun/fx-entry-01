@@ -377,3 +377,19 @@ test('Rule 14: Async HTTP 202 accepted order polls GET /v1/orders/{id} to captur
   assert.equal(res.filledQty, 20000);
   assert.equal(res.status, 'filled');
 });
+
+test('Rule 15: Partial hysteresis position scales up cleanly to full intended target leverage', () => {
+  const history = new Map();
+  for (const p of BASE_PAIRS) {
+    const bars = [];
+    let px = p === 'USD-CAD' ? 1.43 : 1.1;
+    for (let t = 0; t < 120; t += 1) {
+      // Push USD-CAD down moderately (z < -1.3) to hold long fade
+      px *= p === 'USD-CAD' && t > 95 ? 0.9997 : 1.0 + (t % 2 === 0 ? 0.0002 : -0.0002);
+      bars.push({ ts: 1700000000000 + t * 3600000, close: px });
+    }
+    history.set(p, bars);
+  }
+  const w = computeTargetWeights(getSlotProfile('F1'), history, { 'USD-CAD': 0.20 });
+  assert.ok(w['USD-CAD'] >= 1.0, `Expected partial 0.20x fade to scale up >=1.0x, got ${w['USD-CAD']}`);
+});
