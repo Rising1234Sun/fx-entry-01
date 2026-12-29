@@ -393,3 +393,26 @@ test('Rule 15: Partial hysteresis position scales up cleanly to full intended ta
   const w = computeTargetWeights(getSlotProfile('F1'), history, { 'USD-CAD': 0.20 });
   assert.ok(w['USD-CAD'] >= 1.0, `Expected partial 0.20x fade to scale up >=1.0x, got ${w['USD-CAD']}`);
 });
+
+test('Rule 16: F8 carry-aligned fade enforces tight -1.0% stop, +1.4% lock, and carry-positive tilt', () => {
+  const p = getSlotProfile('F8');
+  assert.equal(p.strategy, 'carry_aligned_fade');
+  assert.equal(p.grossCap, 5.5);
+  assert.equal(p.dailyStop, -0.010);
+  assert.equal(p.dailyLock, 0.014);
+  assert.equal(p.keepPositiveCarryOvernight, true);
+  const history = new Map();
+  for (const pair of BASE_PAIRS) {
+    const bars = [];
+    let px = pair === 'USD-CAD' ? 1.43 : 1.1;
+    for (let t = 0; t < 120; t += 1) {
+      px *= pair === 'USD-CAD' && t > 95 ? 0.9997 : 1.0 + (t % 2 === 0 ? 0.0002 : -0.0002);
+      bars.push({ ts: 1700000000000 + t * 3600000, close: px });
+    }
+    history.set(pair, bars);
+  }
+  const w = computeTargetWeights(p, history, { 'USD-CAD': 0.20 });
+  assert.ok(w['USD-CAD'] >= 1.0, `Expected F8 positive-carry USD-CAD leg to scale up >=1.0x, got ${w['USD-CAD']}`);
+  const gross = Object.values(w).reduce((a, b) => a + Math.abs(b), 0);
+  assert.ok(gross <= p.grossCap + 1e-6);
+});

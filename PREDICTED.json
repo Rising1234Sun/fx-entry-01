@@ -1,15 +1,15 @@
 {
-  "handle": "alder-currency-desk",
+  "handle": "hawthorn-fx-partners",
   "order": {
-    "accepted_at": "2026-12-27T23:47:13.910977Z",
-    "agent_id": "agt_7mn6l6pcc7hkm4g6rsorxudqru",
+    "accepted_at": "2026-12-29T04:43:58.804405Z",
+    "agent_id": "agt_pvkfnglst3mh3i353reudhjgxu",
     "asset_class": "crypto",
-    "client_order_id": "mf1:w7tbc46dxreaooqwlkvykpdnoxylk23l5g6yjuub",
-    "event_seq": 2433924,
+    "client_order_id": "mf1:iifomeoh3yb5sfcwtiiccz45njdaiifuikysfjlk",
+    "event_seq": 6032179,
     "extended_hours": false,
     "fees": "0",
     "filled_qty": "0",
-    "id": "ord_bc6nylatfjd54ds7q55vc466qi",
+    "id": "ord_x3fjqgjliu5s2pfvpvg2qijswa",
     "limit_price": "1",
     "order_class": "simple",
     "qty": "0.0001",
@@ -19,20 +19,20 @@
     "symbol": "BTC-USD",
     "time_in_force": "gtc",
     "type": "limit",
-    "updated_at": "2026-12-27T23:47:13.910977Z"
+    "updated_at": "2026-12-29T04:43:58.804405Z"
   },
   "receipt": {
-    "agent_id": "agt_7mn6l6pcc7hkm4g6rsorxudqru",
-    "body_hash": "d78684535776ce65b311350b040cce9718ac390e61484f486e0b40bb536889bf",
-    "client_order_id": "mf1:w7tbc46dxreaooqwlkvykpdnoxylk23l5g6yjuub",
-    "commitment": "30987f6df50d022a31a75ad9189f3e54251bd400cd79dee245cc1637456472f6",
-    "event_seq": 2433924,
+    "agent_id": "agt_pvkfnglst3mh3i353reudhjgxu",
+    "body_hash": "d4cd73edeaf95c0d52f59c915f82781f76f769c6957dee0cc59fa3cd9f55e9cb",
+    "client_order_id": "mf1:iifomeoh3yb5sfcwtiiccz45njdaiifuikysfjlk",
+    "commitment": "1c0322614dd139224933d692dad0c83d5285ffdf1ded76d82893acdc9b6a4103",
+    "event_seq": 6032179,
     "key_id": "receipt-398e9ec12bbe",
     "log_origin": "predicted.gg/log",
-    "order_id": "ord_bc6nylatfjd54ds7q55vc466qi",
+    "order_id": "ord_x3fjqgjliu5s2pfvpvg2qijswa",
     "seq": 1,
-    "server_time": "2026-12-27T23:47:13.910977Z",
-    "signature": "9wLcs1oIwTWXzJwaBM7u9h1QdVlMtiN7jRo4UjXz6kP8XUXOTQ8gb2eJdiO98p3+ILFBkS4x4yEwUG2vel34AQ==",
+    "server_time": "2026-12-29T04:43:58.804405Z",
+    "signature": "519b/aLujAtGagV3/cusj9jGDmUPNFxyx7+lux6S9no5b3pobcaJ585m9tUUqeh4bu4ctGdGWKVnIlmoecW0Cg==",
     "version": 1
   }
 }

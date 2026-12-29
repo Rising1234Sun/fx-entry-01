@@ -1,6 +1,6 @@
 // Orthogonal slot configurations and FX instrument metadata for predicted-forex-week-01.
 
-export const DEFAULT_SLOT = 'F1';
+export const DEFAULT_SLOT = 'F8';
 
 export const BASE_PAIRS = [
   'EUR-USD',
@@ -144,6 +144,18 @@ export const SLOT_PROFILES = {
     harvestRolloverPct: 0.0120,
     rebalMinutes: 45,
     deadband: 0.40,
+    keepPositiveCarryOvernight: true,
+  },
+  F8: {
+    id: 'F8',
+    strategy: 'carry_aligned_fade',
+    grossCap: 5.5,
+    maxPairWeight: 1.8,
+    dailyStop: -0.010,
+    dailyLock: 0.014,
+    harvestRolloverPct: 0.0065,
+    rebalMinutes: 30,
+    deadband: 0.30,
     keepPositiveCarryOvernight: true,
   },
 };

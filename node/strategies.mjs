@@ -275,6 +275,42 @@ function stratTurboTrend(closesMap, curWeights, profile) {
 }
 
 /**
+ * F8: Carry-Aligned Asymmetric Hysteresis Fade (easier entry & larger size with positive carry,
+ * strict entry against carry; -1.00% tight daily stop / +1.40% early lock).
+ */
+function stratCarryAlignedFade(closesMap, curWeights, profile) {
+  const out = emptyWeights();
+  for (const pair of LIQUID_8) {
+    const arr = closesMap.get(pair) ?? [];
+    if (arr.length < 75) continue;
+    const ann = CARRY_ANNUAL[pair] ?? 0;
+    const z24 = zscore(arr, 24);
+    const z72 = zscore(arr, 72);
+    const z = 0.65 * z24 + 0.35 * z72;
+    const vol = dailyVol(arr, 24);
+    const cur = curWeights[pair] ?? 0;
+
+    const longAligned = ann > 0.002;
+    const shortAligned = ann < -0.002;
+    const enterLong = z >= -2.05 && z <= (longAligned ? -0.85 : -1.35);
+    const enterShort = z >= (shortAligned ? 0.85 : 1.35) && z <= 2.05;
+    const magLong = Math.min(profile.maxPairWeight, (longAligned ? 0.0065 : 0.0040) / vol);
+    const magShort = Math.min(profile.maxPairWeight, (shortAligned ? 0.0065 : 0.0040) / vol);
+
+    if (cur > 0.05) {
+      out[pair] = z >= (longAligned ? 0.30 : 0.10) || z < -2.55 ? 0 : Math.max(cur, magLong);
+    } else if (cur < -0.05) {
+      out[pair] = z <= (shortAligned ? -0.30 : -0.10) || z > 2.55 ? 0 : -Math.max(Math.abs(cur), magShort);
+    } else if (enterShort) {
+      out[pair] = -magShort;
+    } else if (enterLong) {
+      out[pair] = +magLong;
+    }
+  }
+  return out;
+}
+
+/**
  * Compute target signed leverage weights per canonical pair, enforcing gross leverage ceiling
  * and optional leaderboard-defense scaling.
  */
@@ -299,6 +335,9 @@ export function computeTargetWeights(profile, history, curWeights, options = {})
       break;
     case 'turbo_trend':
       raw = stratTurboTrend(closesMap, curWeights, profile);
+      break;
+    case 'carry_aligned_fade':
+      raw = stratCarryAlignedFade(closesMap, curWeights, profile);
       break;
     default:
       throw new Error(`Unknown strategy: ${profile.strategy}`);
