@@ -60,9 +60,17 @@ export class PredictedClient {
       const text = await res.text();
       if (res.status === 429 || res.status >= 500) {
         if (attempt < retries) {
-          const retryAfter = Number(res.headers?.get?.('retry-after') ?? 0);
-          const waitMs = retryAfter > 0 ? retryAfter * 1000 : 700 * (attempt + 1);
-          await sleep(Math.min(waitMs, 5000));
+          let parsedRetry = 0;
+          try {
+            const j = JSON.parse(text);
+            parsedRetry = Number(j?.details?.retry_after_seconds ?? j?.retry_after_seconds ?? 0);
+          } catch {
+            parsedRetry = 0;
+          }
+          const hdrRetry = Number(res.headers?.get?.('retry-after') ?? 0);
+          const retrySec = Math.max(hdrRetry, parsedRetry);
+          const waitMs = retrySec > 0 ? Math.min((retrySec + 1) * 1000, 25_000) : 700 * (attempt + 1);
+          await sleep(waitMs);
           continue;
         }
       }
@@ -89,7 +97,7 @@ export class PredictedClient {
   }
 
   post(path, bodyObj) {
-    return this.request('POST', path, bodyObj, 1);
+    return this.request('POST', path, bodyObj, 3);
   }
 }
 
