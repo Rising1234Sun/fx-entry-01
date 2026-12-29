@@ -393,3 +393,26 @@ test('Rule 15: Partial hysteresis position scales up cleanly to full intended ta
   const w = computeTargetWeights(getSlotProfile('F1'), history, { 'USD-CAD': 0.20 });
   assert.ok(w['USD-CAD'] >= 1.0, `Expected partial 0.20x fade to scale up >=1.0x, got ${w['USD-CAD']}`);
 });
+
+test('Rule 16: F7 scaled mean-reversion obeys tighter -1.25% stop, +2.2% lock, and 7.5x cap', () => {
+  const p = getSlotProfile('F7');
+  assert.equal(p.strategy, 'hyst_fade_turbo');
+  assert.equal(p.grossCap, 7.5);
+  assert.equal(p.dailyStop, -0.0125);
+  assert.equal(p.dailyLock, 0.022);
+  assert.equal(p.keepPositiveCarryOvernight, false);
+  const history = new Map();
+  for (const pair of BASE_PAIRS) {
+    const bars = [];
+    let px = pair === 'USD-CAD' ? 1.43 : 1.1;
+    for (let t = 0; t < 120; t += 1) {
+      px *= pair === 'USD-CAD' && t > 95 ? 0.9997 : 1.0 + (t % 2 === 0 ? 0.0002 : -0.0002);
+      bars.push({ ts: 1700000000000 + t * 3600000, close: px });
+    }
+    history.set(pair, bars);
+  }
+  const w = computeTargetWeights(p, history, { 'USD-CAD': 0.20 });
+  assert.ok(w['USD-CAD'] >= 1.5, `Expected F7 partial leg to scale up >=1.5x, got ${w['USD-CAD']}`);
+  const gross = Object.values(w).reduce((a, b) => a + Math.abs(b), 0);
+  assert.ok(gross <= p.grossCap + 1e-6);
+});

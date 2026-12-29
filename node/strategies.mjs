@@ -275,6 +275,35 @@ function stratTurboTrend(closesMap, curWeights, profile) {
 }
 
 /**
+ * F7: Scaled Hysteresis Majors Mean-Reversion (7.5x gross cap, tighter -1.25% daily stop / +2.2% lock).
+ */
+function stratHystFadeTurbo(closesMap, curWeights, profile) {
+  const out = emptyWeights();
+  for (const pair of LIQUID_8) {
+    const arr = closesMap.get(pair) ?? [];
+    if (arr.length < 75) continue;
+    const z24 = zscore(arr, 24);
+    const z72 = zscore(arr, 72);
+    const z = 0.65 * z24 + 0.35 * z72;
+    const vol = dailyVol(arr, 24);
+    const cur = curWeights[pair] ?? 0;
+
+    const targetMag = Math.min(profile.maxPairWeight, 0.0085 / vol);
+
+    if (cur > 0.05) {
+      out[pair] = z >= 0.15 || z < -2.60 ? 0 : Math.max(cur, targetMag);
+    } else if (cur < -0.05) {
+      out[pair] = z <= -0.15 || z > 2.60 ? 0 : -Math.max(Math.abs(cur), targetMag);
+    } else if (z >= 1.15 && z <= 2.05) {
+      out[pair] = -targetMag;
+    } else if (z <= -1.15 && z >= -2.05) {
+      out[pair] = +targetMag;
+    }
+  }
+  return out;
+}
+
+/**
  * Compute target signed leverage weights per canonical pair, enforcing gross leverage ceiling
  * and optional leaderboard-defense scaling.
  */
@@ -299,6 +328,9 @@ export function computeTargetWeights(profile, history, curWeights, options = {})
       break;
     case 'turbo_trend':
       raw = stratTurboTrend(closesMap, curWeights, profile);
+      break;
+    case 'hyst_fade_turbo':
+      raw = stratHystFadeTurbo(closesMap, curWeights, profile);
       break;
     default:
       throw new Error(`Unknown strategy: ${profile.strategy}`);
