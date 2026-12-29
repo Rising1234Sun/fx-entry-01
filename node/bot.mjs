@@ -290,7 +290,9 @@ export async function runOneTick(ctx) {
     windowFills: ctx.windowMetrics?.fills ?? 0,
   });
 
-  ctx.ledger.data.lastRebalAt = Date.now();
+  ctx.ledger.data.lastRebalAt = rec.hadRateLimit
+    ? Date.now() - Math.max(0, ctx.profile.rebalMinutes - 3) * 60_000
+    : Date.now();
   ctx.ledger.save();
 
   const activeDesc = Object.entries(targetWeights)

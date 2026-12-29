@@ -69,7 +69,8 @@ export class PredictedClient {
           }
           const hdrRetry = Number(res.headers?.get?.('retry-after') ?? 0);
           const retrySec = Math.max(hdrRetry, parsedRetry);
-          const waitMs = retrySec > 0 ? Math.min((retrySec + 1) * 1000, 25_000) : 700 * (attempt + 1);
+          const jitterMs = 150 + Math.floor(Math.random() * 550);
+          const waitMs = retrySec > 0 ? Math.min(retrySec * 1000 + jitterMs, 25_000) : 700 * (attempt + 1);
           await sleep(waitMs);
           continue;
         }
@@ -97,7 +98,7 @@ export class PredictedClient {
   }
 
   post(path, bodyObj) {
-    return this.request('POST', path, bodyObj, 3);
+    return this.request('POST', path, bodyObj, 6);
   }
 }
 
@@ -600,6 +601,7 @@ export async function reconcileToTargetWeights({
   }
 
   // Execute all close/reduce actions first
+  let hadRateLimit = false;
   for (const act of actions) {
     let remQty = act.deltaQty;
     for (let step = 0; step < 22 && remQty >= act.info.minQty; step += 1) {
@@ -616,6 +618,7 @@ export async function reconcileToTargetWeights({
         positionEffect: 'close',
       });
       if (!res.ok) {
+        if (res.status === 429) hadRateLimit = true;
         console.warn(`[exec] ${act.type} ${act.symbol} stopped: ${res.reason}`);
         break;
       }
@@ -624,7 +627,7 @@ export async function reconcileToTargetWeights({
       );
       if (res.filledQty <= 0) break;
       remQty -= res.filledQty;
-      await sleep(250);
+      await sleep(800);
     }
   }
 
@@ -694,6 +697,7 @@ export async function reconcileToTargetWeights({
         positionEffect: 'open',
       });
       if (!res.ok) {
+        if (res.status === 429) hadRateLimit = true;
         console.warn(`[exec] open ${inst.symbol} stopped: ${res.reason}`);
         break;
       }
@@ -711,9 +715,9 @@ export async function reconcileToTargetWeights({
       remQty -= res.filledQty;
       currentGross += (res.filledQty * uVal) / eq2;
       if (currentGross >= maxAllowedGross) break;
-      await sleep(250);
+      await sleep(800);
     }
   }
 
-  return { equity: eq2, currentGross, maintRatio };
+  return { equity: eq2, currentGross, maintRatio, hadRateLimit };
 }
