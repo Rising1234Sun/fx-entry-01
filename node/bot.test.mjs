@@ -461,7 +461,7 @@ test('Rule 17: F9-F12 assault profiles, 18-chunk tranche cap, losing-position py
     assert.ok(gross <= prof.grossCap + 1e-6, `${slotId} gross ${gross} > ${prof.grossCap}`);
   }
 
-  // Test 18-order open tranche cap on F10
+  // Test 99,500-unit per-pass MASSIVE_FX volume_cap guard & incompleteScaleIn flag on F10
   let openOrders = 0;
   let posQty = 0;
   const clientCap = new PredictedClient('https://api.predicted.gg', 'ct_sk_test', async (url, init) => {
@@ -496,8 +496,11 @@ test('Rule 17: F9-F12 assault profiles, 18-chunk tranche cap, losing-position py
     phaseInfo: { phase: 'ACTIVE' },
     dayReturn: 0,
   });
-  assert.equal(openOrders, HARD_RISK_LIMITS.maxOpenChunksPerTick);
-  assert.equal(recCap.trancheCapped, true);
+  assert.equal(posQty, HARD_RISK_LIMITS.maxOpenUnitsPerPassMassiveFx);
+  assert.equal(openOrders, 5); // 4 * 23500 + 5500 = 99500 (zero 422 volume_cap rejections!)
+  assert.equal(recCap.incompleteScaleIn, true);
+  assert.equal(getMarketPhase(new Date('2026-12-31T21:20:00Z')).phase, 'NEW_YEAR_FLATTEN');
+  assert.equal(getMarketPhase(new Date('2027-01-04T21:20:00Z')).phase, 'FINAL_CLOSEOUT');
 
   // Test pyramid loss guard blocks adding Tranche 2 when Tranche 1 is losing > 0.4% equity
   let pyramidOpens = 0;

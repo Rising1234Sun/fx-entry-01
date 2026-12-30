@@ -65,7 +65,9 @@ export const MAX_OPEN_SPREAD_BPS = {
 export const HARD_RISK_LIMITS = {
   maxOrderEquityFrac: 0.235,      // Strictly below venue 25% open size_cap
   maxCloseUnitsMassiveFx: 95000,  // MASSIVE_FX 100k top-of-book depth for fast close/reduce
+  maxOpenUnitsPerPassMassiveFx: 99500, // Strictly below 100k/min MASSIVE_FX volume_cap (zero wasted 422s)
   maxOpenChunksPerTick: 18,       // <=18 open orders/11m reserves >=12/30 bot_order_rate for instant flatten
+  scaleInRetryMinutes: 3.2,       // Smooth ~55 orders/10m IP-safe multi-pass scale-in cadence
   maxGlobalGrossLeverage: 17.0,   // 34% maint margin on 5%-margin LIQUID_8 (far from 100% liq cliff)
   maxMaintMarginRatio: 0.37,      // Abort opens if maintenance_requirement / equity > 37%
   maxOvernightGross: 8.0,         // Cap unharvested positive-carry overnight exposure
