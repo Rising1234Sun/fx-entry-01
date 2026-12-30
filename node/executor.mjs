@@ -185,16 +185,16 @@ export function getMarketPhase(now = new Date()) {
   const ny = getNyClock(now);
   const m = ny.minsOfDay;
 
-  // Final competition day: Monday 2027-01-04
+  // Final competition day: Monday 2027-01-04 (staggered 16:15 NY closeout before F1-F8)
   if (ny.dateStr > '2027-01-04' || (ny.dateStr === '2027-01-04' && m >= 16 * 60 + 54)) {
     return { phase: 'RACE_ENDED', canTrade: false, forceFlatten: false, ny };
   }
-  if (ny.dateStr === '2027-01-04' && m >= 16 * 60 + 40) {
+  if (ny.dateStr === '2027-01-04' && m >= 16 * 60 + 15) {
     return { phase: 'FINAL_CLOSEOUT', canTrade: true, forceFlatten: true, ny };
   }
 
-  // New Year's Eve closeout + 72h holiday/weekend closure: Thu 2026-12-31 16:35 NY .. Sun 2027-01-03 17:16 NY
-  if (ny.dateStr === '2026-12-31' && m >= 16 * 60 + 35 && m <= 16 * 60 + 53) {
+  // New Year's Eve closeout + 72h holiday/weekend closure: Thu 2026-12-31 16:15 NY .. Sun 2027-01-03 17:16 NY
+  if (ny.dateStr === '2026-12-31' && m >= 16 * 60 + 15 && m <= 16 * 60 + 53) {
     return { phase: 'NEW_YEAR_FLATTEN', canTrade: true, forceFlatten: true, ny };
   }
   if (
@@ -668,11 +668,13 @@ export async function reconcileToTargetWeights({
   const maxOpenChunks = HARD_RISK_LIMITS.maxOpenChunksPerTick ?? 18;
   let openChunksSent = 0;
   let trancheCapped = false;
+  let incompleteScaleIn = false;
 
-  // Phase 2: Open or add to target positions (spread-gated, margin-gated & tranche-capped)
+  // Phase 2: Open or add to target positions (spread-gated, margin-gated, volume_cap-safe & tranche-capped)
   for (const [pair, targetW] of Object.entries(adjustedTargets)) {
     if (openChunksSent >= maxOpenChunks) {
       trancheCapped = true;
+      incompleteScaleIn = true;
       break;
     }
     if (!Number.isFinite(targetW) || Math.abs(targetW) < 0.05) continue;
@@ -713,12 +715,20 @@ export async function reconcileToTargetWeights({
 
     const uVal = unitValueUsd(inst.symbol, midPrices);
     let remQty = (addW * eq2) / uVal;
+    if (inst.symbol.endsWith('.MASSIVE_FX')) {
+      const passCap = HARD_RISK_LIMITS.maxOpenUnitsPerPassMassiveFx ?? 99500;
+      if (remQty > passCap) {
+        remQty = passCap;
+        incompleteScaleIn = true;
+      }
+    }
     const side = targetW > 0 ? 'buy' : 'sell';
     let thinFills = 0;
 
     for (let step = 0; step < 22 && remQty >= inst.minQty; step += 1) {
       if (openChunksSent >= maxOpenChunks) {
         trancheCapped = true;
+        incompleteScaleIn = true;
         break;
       }
       const maxChunkQty = (eq2 * HARD_RISK_LIMITS.maxOrderEquityFrac) / Math.max(uVal, 0.01);
@@ -736,6 +746,7 @@ export async function reconcileToTargetWeights({
       });
       if (!res.ok) {
         if (res.status === 429) hadRateLimit = true;
+        if (String(res.reason || '').includes('volume_cap')) incompleteScaleIn = true;
         console.warn(`[exec] open ${inst.symbol} stopped: ${res.reason}`);
         break;
       }
@@ -757,5 +768,6 @@ export async function reconcileToTargetWeights({
     }
   }
 
-  return { equity: eq2, currentGross, maintRatio, hadRateLimit, trancheCapped, openChunksSent };
+  if (trancheCapped || hadRateLimit) incompleteScaleIn = true;
+  return { equity: eq2, currentGross, maintRatio, hadRateLimit, trancheCapped, incompleteScaleIn, openChunksSent };
 }
