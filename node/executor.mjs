@@ -254,6 +254,7 @@ export class SlotLedger {
       seq: Math.floor(Date.now() / 1000),
       tradingDay: null,
       dayOpenEquity: null,
+      dayPeakReturn: 0,
       frozenDay: null,
       freezeReason: null,
       pendingFlattenReason: null,
@@ -281,6 +282,7 @@ export class SlotLedger {
     if (this.data.tradingDay !== dayKey) {
       this.data.tradingDay = dayKey;
       this.data.dayOpenEquity = equity;
+      this.data.dayPeakReturn = 0;
       if (this.data.frozenDay !== dayKey) {
         this.data.frozenDay = null;
         this.data.freezeReason = null;
@@ -288,6 +290,13 @@ export class SlotLedger {
       this.save();
     } else if (!Number.isFinite(this.data.dayOpenEquity) || this.data.dayOpenEquity <= 0) {
       this.data.dayOpenEquity = equity;
+      this.save();
+    }
+  }
+
+  updatePeakReturn(dayReturn) {
+    if (Number.isFinite(dayReturn) && dayReturn > Number(this.data.dayPeakReturn || 0)) {
+      this.data.dayPeakReturn = dayReturn;
       this.save();
     }
   }
@@ -460,7 +469,9 @@ export async function flattenAllPositionsVerified({
         uVal = pos.markPrice && pos.pair.endsWith('-USD') ? pos.markPrice : 1.0;
       }
       const absQty = Math.abs(pos.qty);
-      const maxChunkQty = maxChunkUsd / Math.max(uVal, 0.01);
+      const maxChunkQty = pos.symbol.endsWith('.MASSIVE_FX')
+        ? (HARD_RISK_LIMITS.maxCloseUnitsMassiveFx ?? 95000)
+        : maxChunkUsd / Math.max(uVal, 0.01);
       // If entire remaining position fits inside chunk cap, send exact qty to close cleanly to zero
       const chunkQty = absQty <= maxChunkQty ? absQty : maxChunkQty;
       const side = pos.qty > 0 ? 'sell' : 'buy';
@@ -604,8 +615,10 @@ export async function reconcileToTargetWeights({
   let hadRateLimit = false;
   for (const act of actions) {
     let remQty = act.deltaQty;
-    for (let step = 0; step < 22 && remQty >= act.info.minQty; step += 1) {
-      const maxChunkQty = maxChunkUsd / Math.max(act.uVal, 0.01);
+    for (let step = 0; step < 30 && remQty >= act.info.minQty; step += 1) {
+      const maxChunkQty = act.symbol.endsWith('.MASSIVE_FX')
+        ? (HARD_RISK_LIMITS.maxCloseUnitsMassiveFx ?? 95000)
+        : maxChunkUsd / Math.max(act.uVal, 0.01);
       const q = remQty <= maxChunkQty ? remQty : maxChunkQty;
       const res = await submitChunkOrder({
         client,
@@ -642,17 +655,26 @@ export async function reconcileToTargetWeights({
   const pos2 = parseFxPositions(posDoc2);
   let currentGross = 0;
   const curByPair = new Map();
+  const upnlByPair = new Map();
   for (const p of pos2) {
     const uv = unitValueUsd(p.symbol, midPrices);
     const w = (p.qty * uv) / eq2;
     currentGross += Math.abs(w);
     curByPair.set(p.pair, (curByPair.get(p.pair) ?? 0) + w);
+    upnlByPair.set(p.pair, (upnlByPair.get(p.pair) ?? 0) + (Number(p.unrealizedPnl) || 0));
   }
 
   const maxAllowedGross = Math.min(profile.grossCap, HARD_RISK_LIMITS.maxGlobalGrossLeverage);
+  const maxOpenChunks = HARD_RISK_LIMITS.maxOpenChunksPerTick ?? 18;
+  let openChunksSent = 0;
+  let trancheCapped = false;
 
-  // Phase 2: Open or add to target positions (spread-gated & margin-gated)
+  // Phase 2: Open or add to target positions (spread-gated, margin-gated & tranche-capped)
   for (const [pair, targetW] of Object.entries(adjustedTargets)) {
+    if (openChunksSent >= maxOpenChunks) {
+      trancheCapped = true;
+      break;
+    }
     if (!Number.isFinite(targetW) || Math.abs(targetW) < 0.05) continue;
     const curW = curByPair.get(pair) ?? 0;
     // Never add if opposite-side still exists
@@ -660,6 +682,17 @@ export async function reconcileToTargetWeights({
     const deltaW = targetW - curW;
     if (Math.abs(deltaW) < deadband) continue;
     if (deltaW * targetW <= 0) continue; // Only opens/adds here
+
+    // Pyramiding Loss Guard: do not scale Tranche 2/3 into an already losing Tranche 1 position
+    if (Math.abs(curW) >= 3.5 && curW * targetW > 0) {
+      const pairUpnl = upnlByPair.get(pair) ?? 0;
+      if (pairUpnl < -0.004 * eq2) {
+        console.log(
+          `[pyramid-guard] skip adding to losing ${pair} (upnl=$${pairUpnl.toFixed(0)})`,
+        );
+        continue;
+      }
+    }
 
     const quote = quotes.get(pair);
     const spCheck = isSpreadSafeForOpen(pair, quote);
@@ -684,8 +717,13 @@ export async function reconcileToTargetWeights({
     let thinFills = 0;
 
     for (let step = 0; step < 22 && remQty >= inst.minQty; step += 1) {
+      if (openChunksSent >= maxOpenChunks) {
+        trancheCapped = true;
+        break;
+      }
       const maxChunkQty = (eq2 * HARD_RISK_LIMITS.maxOrderEquityFrac) / Math.max(uVal, 0.01);
       const q = remQty <= maxChunkQty ? remQty : maxChunkQty;
+      openChunksSent += 1;
       const res = await submitChunkOrder({
         client,
         ledger,
@@ -719,5 +757,5 @@ export async function reconcileToTargetWeights({
     }
   }
 
-  return { equity: eq2, currentGross, maintRatio, hadRateLimit };
+  return { equity: eq2, currentGross, maintRatio, hadRateLimit, trancheCapped, openChunksSent };
 }
