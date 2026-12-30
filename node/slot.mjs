@@ -1,6 +1,6 @@
 // Orthogonal slot configurations and FX instrument metadata for predicted-forex-week-01.
 
-export const DEFAULT_SLOT = 'F9';
+export const DEFAULT_SLOT = 'F15';
 
 export const BASE_PAIRS = [
   'EUR-USD',
@@ -48,17 +48,17 @@ export const CARRY_ANNUAL = {
   'USD-MXN': 0.04125 - 0.0625, // -2.125% (SHORT earns)
 };
 
-// Maximum acceptable live bid-ask spread (in bps) before refusing new opens.
+// Tighter live bid-ask spread gate (in bps) so 18.8x runners never open into thin rollover ticks.
 export const MAX_OPEN_SPREAD_BPS = {
-  'EUR-USD': 3.5,
-  'GBP-USD': 3.5,
-  'AUD-USD': 4.0,
-  'USD-CAD': 4.0,
-  'USD-CHF': 5.0,
-  'USD-JPY': 4.0,
-  'EUR-JPY': 5.0,
-  'EUR-GBP': 5.0,
-  'USD-MXN': 12.0,
+  'EUR-USD': 1.2,
+  'GBP-USD': 1.4,
+  'AUD-USD': 1.5,
+  'USD-CAD': 1.5,
+  'USD-CHF': 1.6,
+  'USD-JPY': 1.4,
+  'EUR-JPY': 1.8,
+  'EUR-GBP': 1.6,
+  'USD-MXN': 8.0,
 };
 
 // Hard global risk ceilings shared across the entire fleet.
@@ -68,14 +68,20 @@ export const HARD_RISK_LIMITS = {
   maxOpenUnitsPerPassMassiveFx: 99500, // Strictly below 100k/min MASSIVE_FX volume_cap (zero wasted 422s)
   maxOpenChunksPerTick: 18,       // <=18 open orders/11m reserves >=12/30 bot_order_rate for instant flatten
   scaleInRetryMinutes: 3.2,       // Smooth ~55 orders/10m IP-safe multi-pass scale-in cadence
-  maxGlobalGrossLeverage: 17.0,   // 34% maint margin on 5%-margin LIQUID_8 (far from 100% liq cliff)
-  maxMaintMarginRatio: 0.37,      // Abort opens if maintenance_requirement / equity > 37%
+  maxGlobalGrossLeverage: 19.0,   // 38% maint margin on 5%-margin LIQUID_8 (~330 pips from liq cliff)
+  maxMaintMarginRatio: 0.40,      // Abort opens if maintenance_requirement / equity > 40%
   maxOvernightGross: 8.0,         // Cap unharvested positive-carry overnight exposure
   maxSpreadBpsHardCap: 15.0,      // Never open any pair with spread > 15 bps
-  minDailyStopFloor: -0.040,      // ~23-pip wide intraday stop survives normal 15-pip FX noise
+  minDailyStopFloor: -0.040,      // ~21-pip wide intraday stop survives normal 15-pip FX noise
   minTaggedShare: 0.80,           // Competition hard gate
   minWindowFills: 10,             // Competition hard gate
 };
+
+export const RATCHET_TIERS_19X = [
+  { activate: 0.052, giveback: 0.014 },
+  { activate: 0.088, giveback: 0.012 },
+  { activate: 0.125, giveback: 0.010 },
+];
 
 export const SLOT_PROFILES = {
   F1: {
@@ -216,6 +222,48 @@ export const SLOT_PROFILES = {
     harvestRolloverPct: 0.024,
     rebalMinutes: 11,
     deadband: 1.0,
+    keepPositiveCarryOvernight: false,
+  },
+  F13: {
+    id: 'F13',
+    strategy: 'pro_usd_19x',
+    grossCap: 18.8,
+    maxPairWeight: 18.8,
+    dailyStop: -0.039,
+    dailyLock: 0.185,
+    ratchetTiers: RATCHET_TIERS_19X,
+    harvestRolloverPct: 0.040,
+    rebalMinutes: 11,
+    deadband: 0.9,
+    pyramidDeadband: 0.38,
+    keepPositiveCarryOvernight: true,
+  },
+  F14: {
+    id: 'F14',
+    strategy: 'anti_usd_19x',
+    grossCap: 18.8,
+    maxPairWeight: 18.8,
+    dailyStop: -0.039,
+    dailyLock: 0.185,
+    ratchetTiers: RATCHET_TIERS_19X,
+    harvestRolloverPct: 0.040,
+    rebalMinutes: 11,
+    deadband: 0.9,
+    pyramidDeadband: 0.38,
+    keepPositiveCarryOvernight: false,
+  },
+  F15: {
+    id: 'F15',
+    strategy: 'box_breakout_19x',
+    grossCap: 18.8,
+    maxPairWeight: 18.8,
+    dailyStop: -0.039,
+    dailyLock: 0.185,
+    ratchetTiers: RATCHET_TIERS_19X,
+    harvestRolloverPct: 0.040,
+    rebalMinutes: 11,
+    deadband: 0.9,
+    pyramidDeadband: 0.38,
     keepPositiveCarryOvernight: false,
   },
 };
