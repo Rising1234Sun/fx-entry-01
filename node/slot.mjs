@@ -1,6 +1,6 @@
 // Orthogonal slot configurations and FX instrument metadata for predicted-forex-week-01.
 
-export const DEFAULT_SLOT = 'F7';
+export const DEFAULT_SLOT = 'F9';
 
 export const BASE_PAIRS = [
   'EUR-USD',
@@ -63,14 +63,16 @@ export const MAX_OPEN_SPREAD_BPS = {
 
 // Hard global risk ceilings shared across the entire fleet.
 export const HARD_RISK_LIMITS = {
-  maxOrderEquityFrac: 0.20,      // Strictly below venue 25% size_cap
-  maxGlobalGrossLeverage: 9.0,   // Far below 20x/10x liquidation cliff
-  maxMaintMarginRatio: 0.35,     // Abort opens if maintenance_requirement / equity > 35%
-  maxOvernightGross: 3.5,        // Cap overnight carry/trend leverage across 17:00 NY rollover
-  maxSpreadBpsHardCap: 15.0,     // Never open any pair with spread > 15 bps
-  minDailyStopFloor: -0.018,     // Never allow daily stop looser than -1.8%
-  minTaggedShare: 0.80,          // Competition hard gate
-  minWindowFills: 10,            // Competition hard gate
+  maxOrderEquityFrac: 0.235,      // Strictly below venue 25% open size_cap
+  maxCloseUnitsMassiveFx: 95000,  // MASSIVE_FX 100k top-of-book depth for fast close/reduce
+  maxOpenChunksPerTick: 18,       // <=18 open orders/11m reserves >=12/30 bot_order_rate for instant flatten
+  maxGlobalGrossLeverage: 17.0,   // 34% maint margin on 5%-margin LIQUID_8 (far from 100% liq cliff)
+  maxMaintMarginRatio: 0.37,      // Abort opens if maintenance_requirement / equity > 37%
+  maxOvernightGross: 8.0,         // Cap unharvested positive-carry overnight exposure
+  maxSpreadBpsHardCap: 15.0,      // Never open any pair with spread > 15 bps
+  minDailyStopFloor: -0.040,      // ~23-pip wide intraday stop survives normal 15-pip FX noise
+  minTaggedShare: 0.80,           // Competition hard gate
+  minWindowFills: 10,             // Competition hard gate
 };
 
 export const SLOT_PROFILES = {
@@ -156,6 +158,62 @@ export const SLOT_PROFILES = {
     harvestRolloverPct: 0.0040,
     rebalMinutes: 30,
     deadband: 0.35,
+    keepPositiveCarryOvernight: false,
+  },
+  F9: {
+    id: 'F9',
+    strategy: 'sniper_fade_16x',
+    grossCap: 16.0,
+    maxPairWeight: 15.5,
+    dailyStop: -0.036,
+    dailyLock: 0.065,
+    trailActivate: 0.042,
+    trailGiveback: 0.011,
+    harvestRolloverPct: 0.020,
+    rebalMinutes: 11,
+    deadband: 1.0,
+    keepPositiveCarryOvernight: true,
+  },
+  F10: {
+    id: 'F10',
+    strategy: 'macro_usd_16x',
+    grossCap: 16.5,
+    maxPairWeight: 16.0,
+    dailyStop: -0.037,
+    dailyLock: 0.072,
+    trailActivate: 0.045,
+    trailGiveback: 0.012,
+    harvestRolloverPct: 0.022,
+    rebalMinutes: 11,
+    deadband: 1.0,
+    keepPositiveCarryOvernight: true,
+  },
+  F11: {
+    id: 'F11',
+    strategy: 'cross_div_16x',
+    grossCap: 16.0,
+    maxPairWeight: 8.2,
+    dailyStop: -0.035,
+    dailyLock: 0.062,
+    trailActivate: 0.040,
+    trailGiveback: 0.010,
+    harvestRolloverPct: 0.018,
+    rebalMinutes: 11,
+    deadband: 0.8,
+    keepPositiveCarryOvernight: true,
+  },
+  F12: {
+    id: 'F12',
+    strategy: 'impulse_16x',
+    grossCap: 16.5,
+    maxPairWeight: 16.5,
+    dailyStop: -0.038,
+    dailyLock: 0.080,
+    trailActivate: 0.048,
+    trailGiveback: 0.013,
+    harvestRolloverPct: 0.024,
+    rebalMinutes: 11,
+    deadband: 1.0,
     keepPositiveCarryOvernight: false,
   },
 };

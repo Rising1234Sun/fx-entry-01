@@ -304,6 +304,158 @@ function stratHystFadeTurbo(closesMap, curWeights, profile) {
 }
 
 /**
+ * F9: Concentrated Top-1 Dislocated LIQUID_8 Mean-Reversion Sniper (16x cap).
+ */
+function stratSniperFade16x(closesMap, curWeights, profile) {
+  const out = emptyWeights();
+  const cands = [];
+  for (const pair of LIQUID_8) {
+    const arr = closesMap.get(pair) ?? [];
+    if (arr.length < 75) continue;
+    const z24 = zscore(arr, 24);
+    const z72 = zscore(arr, 72);
+    const z = 0.60 * z24 + 0.40 * z72;
+    const vol = dailyVol(arr, 24);
+    const cur = curWeights[pair] ?? 0;
+    const mag = Math.min(profile.maxPairWeight, 0.045 / vol);
+
+    if (cur > 0.1) {
+      if (!(z >= 0.25 || z < -2.85)) {
+        cands.push({ score: Math.abs(z) + 0.6, pair, w: Math.max(cur, mag) });
+      }
+    } else if (cur < -0.1) {
+      if (!(z <= -0.25 || z > 2.85)) {
+        cands.push({ score: Math.abs(z) + 0.6, pair, w: -Math.max(Math.abs(cur), mag) });
+      }
+    } else if (z >= 1.10 && z <= 2.35) {
+      cands.push({ score: Math.abs(z), pair, w: -mag });
+    } else if (z <= -1.10 && z >= -2.35) {
+      cands.push({ score: Math.abs(z), pair, w: +mag });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  for (const item of cands.slice(0, 1)) {
+    out[item.pair] = item.w;
+  }
+  return out;
+}
+
+/**
+ * F10: Concentrated Top-1 USD Major Trend Continuation Sniper (16.5x cap, carry tie-breaker).
+ */
+function stratMacroUsd16x(closesMap, curWeights, profile) {
+  const out = emptyWeights();
+  const cands = [];
+  for (const pair of MAJORS_6) {
+    const arr = closesMap.get(pair) ?? [];
+    if (arr.length < 60) continue;
+    const ef = ema(arr, 8);
+    const es = ema(arr, 36);
+    const vol = dailyVol(arr, 24);
+    const r48 = pctRet(arr, 48);
+    const r12 = pctRet(arr, 12);
+    const sig = es > 0 ? (ef - es) / (es * vol) : 0;
+    const ann = CARRY_ANNUAL[pair] ?? 0;
+    const cur = curWeights[pair] ?? 0;
+    const mag = Math.min(profile.maxPairWeight, 0.048 / vol);
+
+    if (cur > 0.1) {
+      if (sig > -0.20) {
+        cands.push({ score: Math.abs(sig) + 0.8, pair, w: Math.max(cur, mag) });
+      }
+    } else if (cur < -0.1) {
+      if (sig < 0.20) {
+        cands.push({ score: Math.abs(sig) + 0.8, pair, w: -Math.max(Math.abs(cur), mag) });
+      }
+    } else if (sig > 0.40 && r48 > 0.15 * vol && r12 > -0.05 * vol) {
+      cands.push({ score: sig + (ann > 0 ? 0.20 : 0), pair, w: +mag });
+    } else if (sig < -0.40 && r48 < -0.15 * vol && r12 < 0.05 * vol) {
+      cands.push({ score: -sig + (ann < 0 ? 0.20 : 0), pair, w: -mag });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  for (const item of cands.slice(0, 1)) {
+    out[item.pair] = item.w;
+  }
+  return out;
+}
+
+/**
+ * F11: USD-Neutral G7 Cross-Sectional Dispersion Sniper (+8x oversold vs -8x overbought).
+ */
+function stratCrossDiv16x(closesMap, curWeights, profile) {
+  const out = emptyWeights();
+  const res = computeCrossSectionalZ(closesMap, 12, 36);
+  if (!res) return out;
+  const { xs, vols } = res;
+
+  const ranked = Object.keys(G7_CCY_MAP)
+    .map((c) => ({ c, v: xs[c] }))
+    .sort((a, b) => a.v - b.v);
+  const lo = ranked[0];
+  const hi = ranked[ranked.length - 1];
+  const spreadZ = hi.v - lo.v;
+
+  const loMeta = G7_CCY_MAP[lo.c];
+  const hiMeta = G7_CCY_MAP[hi.c];
+  const curLoSigned = (curWeights[loMeta.pair] ?? 0) * loMeta.sign;
+  const curHiSigned = (curWeights[hiMeta.pair] ?? 0) * hiMeta.sign;
+  const holdingPair =
+    (curLoSigned > 0.1 || curHiSigned < -0.1) && curLoSigned >= -0.05 && curHiSigned <= 0.05;
+
+  const magLo = Math.min(profile.maxPairWeight, 0.026 / vols[lo.c]);
+  const magHi = Math.min(profile.maxPairWeight, 0.026 / vols[hi.c]);
+
+  if (holdingPair && spreadZ >= 0.45 && Math.abs(lo.v) <= 2.85 && Math.abs(hi.v) <= 2.85) {
+    out[loMeta.pair] = +loMeta.sign * Math.max(curLoSigned, magLo);
+    out[hiMeta.pair] = -hiMeta.sign * Math.max(-curHiSigned, magHi);
+  } else if (spreadZ >= 1.15 && Math.abs(lo.v) <= 2.60 && Math.abs(hi.v) <= 2.60) {
+    out[loMeta.pair] = +loMeta.sign * magLo;
+    out[hiMeta.pair] = -hiMeta.sign * magHi;
+  }
+  return out;
+}
+
+/**
+ * F12: Concentrated Top-1 Fast 6h/18h Session Impulse Breakout Sniper (16.5x cap).
+ */
+function stratImpulse16x(closesMap, curWeights, profile) {
+  const out = emptyWeights();
+  const cands = [];
+  for (const pair of LIQUID_8) {
+    const arr = closesMap.get(pair) ?? [];
+    if (arr.length < 40) continue;
+    const ef = ema(arr, 6);
+    const es = ema(arr, 24);
+    const vol = dailyVol(arr, 24);
+    const r6 = pctRet(arr, 6);
+    const r18 = pctRet(arr, 18);
+    const sig = (0.6 * r6 + 0.4 * r18) / (0.6 * vol);
+    const cur = curWeights[pair] ?? 0;
+    const mag = Math.min(profile.maxPairWeight, 0.050 / vol);
+
+    if (cur > 0.1) {
+      if (ef >= es && r6 > -0.25 * vol) {
+        cands.push({ score: Math.abs(sig) + 0.8, pair, w: Math.max(cur, mag) });
+      }
+    } else if (cur < -0.1) {
+      if (ef <= es && r6 < 0.25 * vol) {
+        cands.push({ score: Math.abs(sig) + 0.8, pair, w: -Math.max(Math.abs(cur), mag) });
+      }
+    } else if (ef > es && sig > 0.40) {
+      cands.push({ score: sig, pair, w: +mag });
+    } else if (ef < es && sig < -0.40) {
+      cands.push({ score: -sig, pair, w: -mag });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  for (const item of cands.slice(0, 1)) {
+    out[item.pair] = item.w;
+  }
+  return out;
+}
+
+/**
  * Compute target signed leverage weights per canonical pair, enforcing gross leverage ceiling
  * and optional leaderboard-defense scaling.
  */
@@ -331,6 +483,18 @@ export function computeTargetWeights(profile, history, curWeights, options = {})
       break;
     case 'hyst_fade_turbo':
       raw = stratHystFadeTurbo(closesMap, curWeights, profile);
+      break;
+    case 'sniper_fade_16x':
+      raw = stratSniperFade16x(closesMap, curWeights, profile);
+      break;
+    case 'macro_usd_16x':
+      raw = stratMacroUsd16x(closesMap, curWeights, profile);
+      break;
+    case 'cross_div_16x':
+      raw = stratCrossDiv16x(closesMap, curWeights, profile);
+      break;
+    case 'impulse_16x':
+      raw = stratImpulse16x(closesMap, curWeights, profile);
       break;
     default:
       throw new Error(`Unknown strategy: ${profile.strategy}`);
