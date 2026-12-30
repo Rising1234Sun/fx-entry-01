@@ -159,6 +159,8 @@ export async function runOneTick(ctx) {
   ctx.ledger.syncTradingDay(tradingDay, equity);
   const dayOpenEq = Number(ctx.ledger.data.dayOpenEquity || equity);
   const dayReturn = dayOpenEq > 0 ? equity / dayOpenEq - 1 : 0;
+  ctx.ledger.updatePeakReturn(dayReturn);
+  const dayPeak = Number(ctx.ledger.data.dayPeakReturn || 0);
 
   // 4. Fetch live quotes & update rolling hourly bars
   const snap = await fetchLiveMarketSnapshot(ctx.baseUrl);
@@ -188,6 +190,18 @@ export async function runOneTick(ctx) {
       flattenTrigger = `DAILY_STOP(${(dayReturn * 100).toFixed(2)}%)`;
     } else if (dayReturn >= ctx.profile.dailyLock) {
       flattenTrigger = `DAILY_LOCK(${(dayReturn * 100).toFixed(2)}%)`;
+    } else if (
+      ctx.profile.trailActivate &&
+      ctx.profile.trailGiveback &&
+      dayPeak >= ctx.profile.trailActivate &&
+      dayPeak - dayReturn >= ctx.profile.trailGiveback
+    ) {
+      flattenTrigger = `TRAIL_LOCK(peak=${(dayPeak * 100).toFixed(2)}%,cur=${(dayReturn * 100).toFixed(2)}%)`;
+    } else if (
+      phaseInfo.phase === 'PRE_ROLLOVER_HARVEST' &&
+      dayReturn >= ctx.profile.harvestRolloverPct
+    ) {
+      flattenTrigger = `ROLLOVER_HARVEST(${(dayReturn * 100).toFixed(2)}%)`;
     }
   }
 
@@ -348,6 +362,12 @@ async function main() {
     benchmarks: null,
     windowMetrics: null,
   };
+
+  const startDelay = Number(process.env.STARTUP_DELAY_SEC || 0);
+  if (!runOnce && startDelay > 0) {
+    console.log(`[${profile.id}] staggered startup delay: waiting ${startDelay}s before first tick`);
+    await sleep(startDelay * 1000);
+  }
 
   while (true) {
     try {

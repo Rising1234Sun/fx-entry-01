@@ -176,25 +176,35 @@ test('Rule 7: Single order chunk <= 20% equity and size_cap HTTP 422 auto-halves
   assert.match(res.clientOrderId, /^mf1\.deadbeef\.\d+$/);
 });
 
-test('Rule 8: Flatten-before-freeze loops in chunks until GET /v1/positions confirms 0 FX positions', async () => {
-  let remQty = 48000;
-  const orders = [];
+test('Rule 8: Flatten-before-freeze uses fast 95k MASSIVE_FX close chunks & equity-capped KRAKEN chunks until 0 positions', async () => {
+  let remMassive = 140000;
+  let remKraken = 50000;
+  const massiveOrders = [];
+  const krakenOrders = [];
   const client = new PredictedClient('https://api.predicted.gg', 'ct_sk_test', async (url, init) => {
     if (url.endsWith('/v1/account')) return mockResponse(200, { equity: '100000' });
     if (url.endsWith('/v1/positions')) {
-      return mockResponse(200, {
-        items:
-          remQty > 0
-            ? [{ symbol: 'USD-JPY.MASSIVE_FX', asset_class: 'fx', qty: String(remQty), avg_cost: '162.0' }]
-            : [],
-      });
+      const items = [];
+      if (remMassive > 0) {
+        items.push({ symbol: 'USD-JPY.MASSIVE_FX', asset_class: 'fx', qty: String(remMassive), avg_cost: '162.0' });
+      }
+      if (remKraken > 0) {
+        items.push({ symbol: 'USD-CAD.KRAKEN', asset_class: 'fx', qty: String(remKraken), avg_cost: '1.44' });
+      }
+      return mockResponse(200, { items });
     }
     if (url.endsWith('/v1/orders')) {
       const body = JSON.parse(init.body);
       const q = Number(body.qty);
-      assert.ok(q <= 20000, `Chunk ${q} exceeded 20% equity cap`);
-      orders.push(body);
-      remQty = Math.max(0, remQty - q);
+      if (body.symbol.endsWith('.MASSIVE_FX')) {
+        assert.ok(q <= HARD_RISK_LIMITS.maxCloseUnitsMassiveFx, `MASSIVE_FX close ${q} exceeded 95k`);
+        massiveOrders.push(q);
+        remMassive = Math.max(0, remMassive - q);
+      } else {
+        assert.ok(q <= 23500, `KRAKEN close ${q} exceeded 23.5% equity cap`);
+        krakenOrders.push(q);
+        remKraken = Math.max(0, remKraken - q);
+      }
       return mockResponse(201, { order: { id: 'ord_x', filled_qty: String(q), status: 'filled' } });
     }
     throw new Error(`Unexpected URL ${url}`);
@@ -203,12 +213,22 @@ test('Rule 8: Flatten-before-freeze loops in chunks until GET /v1/positions conf
   const flatRes = await flattenAllPositionsVerified({
     client,
     ledger,
-    catalog: { bySymbol: new Map([['USD-JPY.MASSIVE_FX', { minQty: 1, qtyIncrement: 1 }]]) },
-    midPrices: new Map([['USD-JPY', 162.0]]),
+    catalog: {
+      bySymbol: new Map([
+        ['USD-JPY.MASSIVE_FX', { minQty: 1, qtyIncrement: 1 }],
+        ['USD-CAD.KRAKEN', { minQty: 5, qtyIncrement: 0.0001 }],
+      ]),
+    },
+    midPrices: new Map([
+      ['USD-JPY', 162.0],
+      ['USD-CAD', 1.44],
+    ]),
   });
   assert.equal(flatRes.flat, true);
-  assert.equal(remQty, 0);
-  assert.equal(orders.length, 3); // 20000 + 20000 + 8000 = 48000!
+  assert.equal(remMassive, 0);
+  assert.equal(remKraken, 0);
+  assert.deepEqual(massiveOrders, [95000, 45000]);
+  assert.equal(krakenOrders.length, 3); // 23500 + 23500 + 3000 = 50000
 });
 
 test('Rule 9: Full pagination tagged_orders audit does NOT truncate at 250', async () => {
@@ -415,4 +435,105 @@ test('Rule 16: F7 scaled mean-reversion obeys tighter -1.25% stop, +2.2% lock, a
   assert.ok(w['USD-CAD'] >= 1.5, `Expected F7 partial leg to scale up >=1.5x, got ${w['USD-CAD']}`);
   const gross = Object.values(w).reduce((a, b) => a + Math.abs(b), 0);
   assert.ok(gross <= p.grossCap + 1e-6);
+});
+
+test('Rule 17: F9-F12 assault profiles, 18-chunk tranche cap, losing-position pyramid guard, and peak tracking', async () => {
+  const history = new Map();
+  for (let pIdx = 0; pIdx < BASE_PAIRS.length; pIdx += 1) {
+    const pair = BASE_PAIRS[pIdx];
+    const bars = [];
+    let px = pair.includes('JPY') ? 162 : pair.includes('MXN') ? 19.8 : 1.1;
+    for (let t = 0; t < 120; t += 1) {
+      const trend = pIdx === 0 ? -0.0005 : pIdx === 2 ? 0.0005 : (pIdx % 2 === 0 ? 0.0002 : -0.0002);
+      px *= 1 + (t > 85 ? trend : (t % 2 === 0 ? 0.0001 : -0.0001));
+      bars.push({ ts: 1700000000000 + t * 3600000, close: px });
+    }
+    history.set(pair, bars);
+  }
+
+  for (const slotId of ['F9', 'F10', 'F11', 'F12']) {
+    const prof = getSlotProfile(slotId);
+    assert.ok(prof.grossCap <= HARD_RISK_LIMITS.maxGlobalGrossLeverage);
+    assert.ok(prof.dailyStop >= HARD_RISK_LIMITS.minDailyStopFloor);
+    assert.ok(prof.trailActivate > 0 && prof.trailGiveback > 0);
+    const w = computeTargetWeights(prof, history, {});
+    const gross = Object.values(w).reduce((a, b) => a + Math.abs(b), 0);
+    assert.ok(gross <= prof.grossCap + 1e-6, `${slotId} gross ${gross} > ${prof.grossCap}`);
+  }
+
+  // Test 18-order open tranche cap on F10
+  let openOrders = 0;
+  let posQty = 0;
+  const clientCap = new PredictedClient('https://api.predicted.gg', 'ct_sk_test', async (url, init) => {
+    if (url.endsWith('/v1/account')) {
+      return mockResponse(200, { equity: '100000', domains: [{ domain: 'fx', maintenance_requirement: '5000' }] });
+    }
+    if (url.endsWith('/v1/positions')) {
+      return mockResponse(200, {
+        items: posQty !== 0 ? [{ symbol: 'USD-JPY.MASSIVE_FX', asset_class: 'fx', qty: String(posQty), avg_cost: '162', unrealized_pnl: '0' }] : [],
+      });
+    }
+    if (url.endsWith('/v1/orders')) {
+      const b = JSON.parse(init.body);
+      openOrders += 1;
+      posQty += Number(b.qty);
+      return mockResponse(201, { order: { id: `o_${openOrders}`, filled_qty: b.qty, status: 'filled' } });
+    }
+    throw new Error(url);
+  });
+  const catalog = {
+    bySymbol: new Map([['USD-JPY.MASSIVE_FX', { symbol: 'USD-JPY.MASSIVE_FX', pair: 'USD-JPY', venue: 'MASSIVE_FX', minQty: 1, qtyIncrement: 1, tradable: true, closeOnly: false, status: 'active' }]]),
+    byPair: new Map([['USD-JPY', [{ symbol: 'USD-JPY.MASSIVE_FX', pair: 'USD-JPY', venue: 'MASSIVE_FX', minQty: 1, qtyIncrement: 1, tradable: true, closeOnly: false, status: 'active' }]]]),
+  };
+  const ledgerCap = new SlotLedger(null, '99887766');
+  const recCap = await reconcileToTargetWeights({
+    client: clientCap,
+    ledger: ledgerCap,
+    catalog,
+    quotes: new Map([['USD-JPY', { pair: 'USD-JPY', mid: 162, spreadBps: 0.3 }]]),
+    targetWeights: { 'USD-JPY': 16.0 },
+    profile: getSlotProfile('F10'),
+    phaseInfo: { phase: 'ACTIVE' },
+    dayReturn: 0,
+  });
+  assert.equal(openOrders, HARD_RISK_LIMITS.maxOpenChunksPerTick);
+  assert.equal(recCap.trancheCapped, true);
+
+  // Test pyramid loss guard blocks adding Tranche 2 when Tranche 1 is losing > 0.4% equity
+  let pyramidOpens = 0;
+  const clientPyr = new PredictedClient('https://api.predicted.gg', 'ct_sk_test', async (url) => {
+    if (url.endsWith('/v1/account')) {
+      return mockResponse(200, { equity: '100000', domains: [{ domain: 'fx', maintenance_requirement: '8000' }] });
+    }
+    if (url.endsWith('/v1/positions')) {
+      return mockResponse(200, {
+        items: [{ symbol: 'USD-JPY.MASSIVE_FX', asset_class: 'fx', qty: '420000', avg_cost: '162', unrealized_pnl: '-650' }],
+      });
+    }
+    if (url.endsWith('/v1/orders')) {
+      pyramidOpens += 1;
+      return mockResponse(201, { order: { id: 'o', filled_qty: '23500', status: 'filled' } });
+    }
+    throw new Error(url);
+  });
+  await reconcileToTargetWeights({
+    client: clientPyr,
+    ledger: new SlotLedger(null, '99887766'),
+    catalog,
+    quotes: new Map([['USD-JPY', { pair: 'USD-JPY', mid: 162, spreadBps: 0.3 }]]),
+    targetWeights: { 'USD-JPY': 16.0 },
+    profile: getSlotProfile('F10'),
+    phaseInfo: { phase: 'ACTIVE' },
+    dayReturn: -0.0065,
+  });
+  assert.equal(pyramidOpens, 0);
+
+  // Test peak return tracking & trailing lock condition
+  const led = new SlotLedger(null, 'aabbccdd');
+  led.syncTradingDay('2026-12-30', 100000);
+  led.updatePeakReturn(0.056);
+  led.updatePeakReturn(0.043);
+  assert.equal(led.data.dayPeakReturn, 0.056);
+  const f10 = getSlotProfile('F10');
+  assert.ok(led.data.dayPeakReturn >= f10.trailActivate && led.data.dayPeakReturn - 0.043 >= f10.trailGiveback);
 });
