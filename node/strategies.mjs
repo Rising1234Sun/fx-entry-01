@@ -455,6 +455,124 @@ function stratImpulse16x(closesMap, curWeights, profile) {
   return out;
 }
 
+const USD_SIGN = {
+  'EUR-USD': -1,
+  'GBP-USD': -1,
+  'AUD-USD': -1,
+  'USD-CAD': +1,
+  'USD-CHF': +1,
+  'USD-JPY': +1,
+};
+
+const CORE_ANTI_4 = ['EUR-USD', 'GBP-USD', 'USD-CHF', 'USD-JPY'];
+
+/**
+ * F13: Uncapped 18.8x Pro-USD Trend Pyramid Runner across MAJORS_6.
+ */
+function stratProUsd19x(closesMap, curWeights, profile) {
+  const out = emptyWeights();
+  const cands = [];
+  for (const pair of MAJORS_6) {
+    const arr = closesMap.get(pair) ?? [];
+    if (arr.length < 60) continue;
+    const sgn = USD_SIGN[pair];
+    const vol = dailyVol(arr, 24);
+    const ef = ema(arr, 6);
+    const es = ema(arr, 30);
+    const trend = es > 0 ? sgn * ((ef - es) / (es * vol)) : 0;
+    const m24 = (sgn * pctRet(arr, 24)) / vol;
+    const score = 0.6 * trend + 0.4 * m24;
+    const cur = curWeights[pair] ?? 0;
+    const mag = Math.min(profile.maxPairWeight, 0.058 / vol);
+
+    if (cur * sgn > 0.1) {
+      if (score > -0.10) {
+        cands.push({ score: score + 0.6, pair, w: sgn * Math.max(Math.abs(cur), mag) });
+      }
+    } else if (score > 0.15) {
+      cands.push({ score, pair, w: sgn * mag });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  for (const item of cands.slice(0, 1)) {
+    out[item.pair] = item.w;
+  }
+  return out;
+}
+
+/**
+ * F14: Uncapped 18.8x European/Yen Anti-USD Squeeze Runner (EUR/GBP/CHF/JPY, complements F9 AUD).
+ */
+function stratAntiUsd19x(closesMap, curWeights, profile) {
+  const out = emptyWeights();
+  const cands = [];
+  for (const pair of CORE_ANTI_4) {
+    const arr = closesMap.get(pair) ?? [];
+    if (arr.length < 75) continue;
+    const sgn = -USD_SIGN[pair];
+    const vol = dailyVol(arr, 24);
+    const z72Usd = USD_SIGN[pair] * zscore(arr, 72);
+    const rec4 = (sgn * pctRet(arr, 4)) / vol;
+    const rec12 = (sgn * pctRet(arr, 12)) / vol;
+    const score = 0.55 * z72Usd + 0.45 * (0.6 * rec4 + 0.4 * rec12);
+    const cur = curWeights[pair] ?? 0;
+    const mag = Math.min(profile.maxPairWeight, 0.058 / vol);
+
+    if (cur * sgn > 0.1) {
+      if (score > -0.15 && rec4 > -0.65) {
+        cands.push({ score: score + 0.6, pair, w: sgn * Math.max(Math.abs(cur), mag) });
+      }
+    } else if ((z72Usd > 0.55 && rec4 > -0.25) || score > 0.40) {
+      cands.push({ score, pair, w: sgn * mag });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  for (const item of cands.slice(0, 1)) {
+    out[item.pair] = item.w;
+  }
+  return out;
+}
+
+/**
+ * F15: Uncapped 18.8x 8-Hour Range Institutional Breakout Runner across LIQUID_8.
+ */
+function stratBoxBreakout19x(closesMap, curWeights, profile) {
+  const out = emptyWeights();
+  const cands = [];
+  for (const pair of LIQUID_8) {
+    const arr = closesMap.get(pair) ?? [];
+    if (arr.length < 30) continue;
+    const vol = dailyVol(arr, 24);
+    const pxNow = arr[arr.length - 1];
+    const box = arr.slice(-9, -1);
+    const hi = Math.max(...box);
+    const lo = Math.min(...box);
+    const midBox = 0.5 * (hi + lo);
+    const r2 = pctRet(arr, 2);
+    const cur = curWeights[pair] ?? 0;
+    const mag = Math.min(profile.maxPairWeight, 0.058 / vol);
+
+    if (cur > 0.1) {
+      if (pxNow >= midBox && r2 > -0.30 * vol) {
+        cands.push({ score: (pxNow / lo - 1) / vol + 0.6, pair, w: Math.max(cur, mag) });
+      }
+    } else if (cur < -0.1) {
+      if (pxNow <= midBox && r2 < 0.30 * vol) {
+        cands.push({ score: (hi / pxNow - 1) / vol + 0.6, pair, w: -Math.max(Math.abs(cur), mag) });
+      }
+    } else if (pxNow > hi && (pxNow / hi - 1) + 0.5 * r2 > 0.08 * vol) {
+      cands.push({ score: (pxNow / lo - 1) / vol, pair, w: +mag });
+    } else if (pxNow < lo && (1 - pxNow / lo) - 0.5 * r2 > 0.08 * vol) {
+      cands.push({ score: (hi / pxNow - 1) / vol, pair, w: -mag });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  for (const item of cands.slice(0, 1)) {
+    out[item.pair] = item.w;
+  }
+  return out;
+}
+
 /**
  * Compute target signed leverage weights per canonical pair, enforcing gross leverage ceiling
  * and optional leaderboard-defense scaling.
@@ -495,6 +613,15 @@ export function computeTargetWeights(profile, history, curWeights, options = {})
       break;
     case 'impulse_16x':
       raw = stratImpulse16x(closesMap, curWeights, profile);
+      break;
+    case 'pro_usd_19x':
+      raw = stratProUsd19x(closesMap, curWeights, profile);
+      break;
+    case 'anti_usd_19x':
+      raw = stratAntiUsd19x(closesMap, curWeights, profile);
+      break;
+    case 'box_breakout_19x':
+      raw = stratBoxBreakout19x(closesMap, curWeights, profile);
       break;
     default:
       throw new Error(`Unknown strategy: ${profile.strategy}`);
