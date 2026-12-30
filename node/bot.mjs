@@ -304,8 +304,9 @@ export async function runOneTick(ctx) {
     windowFills: ctx.windowMetrics?.fills ?? 0,
   });
 
-  ctx.ledger.data.lastRebalAt = rec.hadRateLimit
-    ? Date.now() - Math.max(0, ctx.profile.rebalMinutes - 3) * 60_000
+  const retryMins = HARD_RISK_LIMITS.scaleInRetryMinutes ?? 3.2;
+  ctx.ledger.data.lastRebalAt = (rec.hadRateLimit || rec.incompleteScaleIn)
+    ? Date.now() - Math.max(0, ctx.profile.rebalMinutes - retryMins) * 60_000
     : Date.now();
   ctx.ledger.save();
 
