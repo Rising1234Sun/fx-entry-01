@@ -609,3 +609,34 @@ test('Rule 18: F13-F15 uncapped 18.8x pyramiding profiles, Wave-1 16:00 NY close
   });
   assert.ok(added > 40000, `Expected profit pyramiding to add >40k on +5% day, got ${added}`);
 });
+
+test('Rule 19: F16-F23 symmetric 18.8x single-pair bracket profiles, staggered retry pacing, and Wave-0 15:50 NY closeout', () => {
+  const expected = [
+    ['F16', 'USD-JPY', 1],
+    ['F17', 'USD-JPY', -1],
+    ['F18', 'GBP-USD', 1],
+    ['F19', 'GBP-USD', -1],
+    ['F20', 'AUD-USD', 1],
+    ['F21', 'AUD-USD', -1],
+    ['F22', 'EUR-USD', 1],
+    ['F23', 'EUR-USD', -1],
+  ];
+  const emptyHist = new Map();
+  for (const [id, pair, dir] of expected) {
+    const prof = getSlotProfile(id);
+    assert.equal(prof.strategy, 'bracket_19x');
+    assert.equal(prof.grossCap, 18.8);
+    assert.equal(prof.dailyStop, -0.055);
+    assert.equal(prof.dailyLock, 0.185);
+    assert.equal(prof.scaleInRetryMinutes, 8.5);
+    assert.ok(Array.isArray(prof.ratchetTiers) && prof.ratchetTiers.length === 3);
+    assert.equal(prof.ratchetTiers[0].activate, 0.075);
+    const w = computeTargetWeights(prof, emptyHist, {});
+    assert.equal(w[pair], dir * 18.8);
+    const gross = Object.values(w).reduce((a, b) => a + Math.abs(b), 0);
+    assert.equal(gross, 18.8);
+  }
+  // Wave-0 15:50 NY (20:52 UTC) triggers early ahead of Wave-1 (16:00 NY) & Wave-2 (16:15 NY)
+  assert.equal(getMarketPhase(new Date('2026-12-31T20:52:00Z')).phase, 'NEW_YEAR_FLATTEN');
+  assert.equal(getMarketPhase(new Date('2027-01-04T20:52:00Z')).phase, 'FINAL_CLOSEOUT');
+});

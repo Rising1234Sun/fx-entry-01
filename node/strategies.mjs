@@ -574,6 +574,17 @@ function stratBoxBreakout19x(closesMap, curWeights, profile) {
 }
 
 /**
+ * F16-F23: Single-pair directional 18.8x runner with zero signal churn.
+ */
+function stratBracket19x(profile) {
+  const out = emptyWeights();
+  if (profile.bracketPair && (profile.bracketDir === 1 || profile.bracketDir === -1)) {
+    out[profile.bracketPair] = profile.bracketDir * profile.maxPairWeight;
+  }
+  return out;
+}
+
+/**
  * Compute target signed leverage weights per canonical pair, enforcing gross leverage ceiling
  * and optional leaderboard-defense scaling.
  */
@@ -622,6 +633,9 @@ export function computeTargetWeights(profile, history, curWeights, options = {})
       break;
     case 'box_breakout_19x':
       raw = stratBoxBreakout19x(closesMap, curWeights, profile);
+      break;
+    case 'bracket_19x':
+      raw = stratBracket19x(profile);
       break;
     default:
       throw new Error(`Unknown strategy: ${profile.strategy}`);

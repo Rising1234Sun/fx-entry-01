@@ -185,16 +185,16 @@ export function getMarketPhase(now = new Date()) {
   const ny = getNyClock(now);
   const m = ny.minsOfDay;
 
-  // Final competition day: Monday 2027-01-04 (Wave-1 staggered 16:00 NY closeout before F9-F12 & F3-F4)
+  // Final competition day: Monday 2027-01-04 (Wave-0 staggered 15:50 NY closeout ahead of Waves 1-3)
   if (ny.dateStr > '2027-01-04' || (ny.dateStr === '2027-01-04' && m >= 16 * 60 + 54)) {
     return { phase: 'RACE_ENDED', canTrade: false, forceFlatten: false, ny };
   }
-  if (ny.dateStr === '2027-01-04' && m >= 16 * 60) {
+  if (ny.dateStr === '2027-01-04' && m >= 15 * 60 + 50) {
     return { phase: 'FINAL_CLOSEOUT', canTrade: true, forceFlatten: true, ny };
   }
 
-  // New Year's Eve closeout + 72h holiday/weekend closure: Thu 2026-12-31 16:00 NY .. Sun 2027-01-03 17:16 NY
-  if (ny.dateStr === '2026-12-31' && m >= 16 * 60 && m <= 16 * 60 + 53) {
+  // New Year's Eve closeout + 72h holiday/weekend closure: Thu 2026-12-31 15:50 NY .. Sun 2027-01-03 17:16 NY
+  if (ny.dateStr === '2026-12-31' && m >= 15 * 60 + 50 && m <= 16 * 60 + 53) {
     return { phase: 'NEW_YEAR_FLATTEN', canTrade: true, forceFlatten: true, ny };
   }
   if (
