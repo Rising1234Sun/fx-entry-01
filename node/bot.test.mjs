@@ -540,3 +540,130 @@ test('Rule 17: F9-F12 assault profiles, 18-chunk tranche cap, losing-position py
   const f10 = getSlotProfile('F10');
   assert.ok(led.data.dayPeakReturn >= f10.trailActivate && led.data.dayPeakReturn - 0.043 >= f10.trailGiveback);
 });
+
+test('Rule 18: F13-F15 uncapped 18.8x pyramiding profiles, Wave-1 16:00 NY closeout, ratchet tiers, and profit pyramiding', async () => {
+  const history = new Map();
+  for (let pIdx = 0; pIdx < BASE_PAIRS.length; pIdx += 1) {
+    const pair = BASE_PAIRS[pIdx];
+    const bars = [];
+    let px = pair.includes('JPY') ? 162 : pair.includes('MXN') ? 19.8 : 1.1;
+    for (let t = 0; t < 120; t += 1) {
+      // Strong USD trend on EUR-USD/AUD-USD and sharp final 2-bar breakout on GBP-USD
+      let step = t % 2 === 0 ? 0.0001 : -0.0001;
+      if (pair === 'AUD-USD' && t > 70) step = -0.0005;
+      if (pair === 'EUR-USD' && t > 50 && t < 114) step = -0.0004;
+      if (pair === 'EUR-USD' && t >= 114) step = +0.0006;
+      if (pair === 'GBP-USD' && t >= 118) step = +0.0045;
+      px *= 1 + step;
+      bars.push({ ts: 1700000000000 + t * 3600000, close: px });
+    }
+    history.set(pair, bars);
+  }
+
+  for (const slotId of ['F13', 'F14', 'F15']) {
+    const prof = getSlotProfile(slotId);
+    assert.equal(prof.grossCap, 18.8);
+    assert.equal(prof.dailyLock, 0.185);
+    assert.ok(Array.isArray(prof.ratchetTiers) && prof.ratchetTiers.length === 3);
+    assert.equal(prof.pyramidDeadband, 0.38);
+    const w = computeTargetWeights(prof, history, {});
+    const gross = Object.values(w).reduce((a, b) => a + Math.abs(b), 0);
+    assert.ok(gross > 10.0 && gross <= prof.grossCap + 1e-6, `${slotId} expected active 18.8x weight, got ${gross}`);
+  }
+
+  // Verify Wave-1 16:00 NY New Year closeout & 16:20 NY final-day closeout
+  assert.equal(getMarketPhase(new Date('2026-12-31T21:05:00Z')).phase, 'NEW_YEAR_FLATTEN');
+  assert.equal(getMarketPhase(new Date('2027-01-04T21:22:00Z')).phase, 'FINAL_CLOSEOUT');
+
+  // Verify profit pyramiding triggers when dayReturn >= +1.5% and deltaW = 0.50 (> 0.38 pyramidDeadband, < 0.90 base deadband)
+  let added = 0;
+  const clientPyrUp = new PredictedClient('https://api.predicted.gg', 'ct_sk_test', async (url, init) => {
+    if (url.endsWith('/v1/account')) {
+      return mockResponse(200, { equity: '105000', domains: [{ domain: 'fx', maintenance_requirement: '36000' }] });
+    }
+    if (url.endsWith('/v1/positions')) {
+      return mockResponse(200, {
+        items: [{ symbol: 'USD-JPY.MASSIVE_FX', asset_class: 'fx', qty: '1921500', avg_cost: '162', unrealized_pnl: '5000' }],
+      });
+    }
+    if (url.endsWith('/v1/orders')) {
+      const b = JSON.parse(init.body);
+      added += Number(b.qty);
+      return mockResponse(201, { order: { id: 'o_pyr', filled_qty: b.qty, status: 'filled' } });
+    }
+    throw new Error(url);
+  });
+  const catalog = {
+    bySymbol: new Map([['USD-JPY.MASSIVE_FX', { symbol: 'USD-JPY.MASSIVE_FX', pair: 'USD-JPY', venue: 'MASSIVE_FX', minQty: 1, qtyIncrement: 1, tradable: true, closeOnly: false, status: 'active' }]]),
+    byPair: new Map([['USD-JPY', [{ symbol: 'USD-JPY.MASSIVE_FX', pair: 'USD-JPY', venue: 'MASSIVE_FX', minQty: 1, qtyIncrement: 1, tradable: true, closeOnly: false, status: 'active' }]]]),
+  };
+  await reconcileToTargetWeights({
+    client: clientPyrUp,
+    ledger: new SlotLedger(null, '11223344'),
+    catalog,
+    quotes: new Map([['USD-JPY', { pair: 'USD-JPY', mid: 162, spreadBps: 0.3 }]]),
+    targetWeights: { 'USD-JPY': 18.8 }, // curW = 1921500/105000 = 18.30x -> delta = 0.50x (>0.38 pyramidDeadband, <0.90 base!)
+    profile: getSlotProfile('F13'),
+    phaseInfo: { phase: 'ACTIVE' },
+    dayReturn: 0.05,
+  });
+  assert.ok(added > 40000, `Expected profit pyramiding to add >40k on +5% day, got ${added}`);
+});
+
+test('Rule 19: F16-F23 symmetric 18.8x single-pair bracket profiles and Day-5 closeout guards', () => {
+  const expected = [
+    ['F16', 'USD-JPY', 1],
+    ['F17', 'USD-JPY', -1],
+    ['F18', 'GBP-USD', 1],
+    ['F19', 'GBP-USD', -1],
+    ['F20', 'AUD-USD', 1],
+    ['F21', 'AUD-USD', -1],
+    ['F22', 'EUR-USD', 1],
+    ['F23', 'EUR-USD', -1],
+  ];
+  const emptyHist = new Map();
+  for (const [id, pair, dir] of expected) {
+    const prof = getSlotProfile(id);
+    assert.equal(prof.strategy, 'bracket_19x');
+    assert.equal(prof.grossCap, 18.8);
+    assert.equal(prof.dailyLock, 0.185);
+    assert.ok(Array.isArray(prof.ratchetTiers) && prof.ratchetTiers.length >= 3);
+    const w = computeTargetWeights(prof, emptyHist, {});
+    assert.equal(w[pair], dir * 18.8);
+    const gross = Object.values(w).reduce((a, b) => a + Math.abs(b), 0);
+    assert.equal(gross, 18.8);
+  }
+  assert.equal(getMarketPhase(new Date('2026-12-31T20:52:00Z')).phase, 'NEW_YEAR_FLATTEN');
+  assert.equal(getMarketPhase(new Date('2027-01-04T21:22:00Z')).phase, 'FINAL_CLOSEOUT');
+  assert.equal(getMarketPhase(new Date('2027-01-04T21:15:00Z')).phase, 'ACTIVE');
+});
+
+test('Rule 20: Day-5 v5.0 All-Weather Elite Fleet — F23 5-tier profit-shield, F10 anti-USD 18.8x counter-strike, F12 18.5x adaptive, and 3.0m scale-in', () => {
+  const f23 = getSlotProfile('F23');
+  assert.equal(f23.dailyStop, -0.014);
+  assert.equal(f23.ratchetTiers.length, 5);
+  assert.equal(f23.ratchetTiers[0].activate, 0.024);
+  assert.equal(f23.ratchetTiers[0].giveback, 0.008);
+  assert.equal(f23.scaleInRetryMinutes, 3.0);
+
+  const f19 = getSlotProfile('F19');
+  assert.equal(f19.dailyStop, -0.024);
+  assert.equal(f19.ratchetTiers.length, 4);
+  assert.equal(f19.ratchetTiers[0].activate, 0.036);
+
+  const f16 = getSlotProfile('F16');
+  assert.equal(f16.dailyStop, -0.028);
+  assert.equal(f16.scaleInRetryMinutes, 3.0);
+
+  const f10 = getSlotProfile('F10');
+  assert.equal(f10.strategy, 'anti_usd_19x');
+  assert.equal(f10.grossCap, 18.8);
+  assert.equal(f10.dailyStop, -0.022);
+  assert.equal(f10.ratchetTiers.length, 4);
+
+  const f12 = getSlotProfile('F12');
+  assert.equal(f12.strategy, 'impulse_16x');
+  assert.equal(f12.grossCap, 18.5);
+  assert.equal(f12.dailyStop, -0.025);
+  assert.equal(f12.ratchetTiers.length, 4);
+});
