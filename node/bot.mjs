@@ -186,17 +186,21 @@ export async function runOneTick(ctx) {
   } else if (ctx.ledger.data.pendingFlattenReason) {
     flattenTrigger = ctx.ledger.data.pendingFlattenReason;
   } else if (ctx.ledger.data.frozenDay !== tradingDay) {
+    let activeGiveback = null;
+    if (Array.isArray(ctx.profile.ratchetTiers)) {
+      for (const tier of ctx.profile.ratchetTiers) {
+        if (dayPeak >= tier.activate) activeGiveback = tier.giveback;
+      }
+    } else if (ctx.profile.trailActivate && ctx.profile.trailGiveback && dayPeak >= ctx.profile.trailActivate) {
+      activeGiveback = ctx.profile.trailGiveback;
+    }
+
     if (dayReturn <= ctx.profile.dailyStop) {
       flattenTrigger = `DAILY_STOP(${(dayReturn * 100).toFixed(2)}%)`;
     } else if (dayReturn >= ctx.profile.dailyLock) {
       flattenTrigger = `DAILY_LOCK(${(dayReturn * 100).toFixed(2)}%)`;
-    } else if (
-      ctx.profile.trailActivate &&
-      ctx.profile.trailGiveback &&
-      dayPeak >= ctx.profile.trailActivate &&
-      dayPeak - dayReturn >= ctx.profile.trailGiveback
-    ) {
-      flattenTrigger = `TRAIL_LOCK(peak=${(dayPeak * 100).toFixed(2)}%,cur=${(dayReturn * 100).toFixed(2)}%)`;
+    } else if (activeGiveback !== null && dayPeak - dayReturn >= activeGiveback) {
+      flattenTrigger = `TRAIL_LOCK(peak=${(dayPeak * 100).toFixed(2)}%,cur=${(dayReturn * 100).toFixed(2)}%,gb=${(activeGiveback * 100).toFixed(1)}%)`;
     } else if (
       phaseInfo.phase === 'PRE_ROLLOVER_HARVEST' &&
       dayReturn >= ctx.profile.harvestRolloverPct
@@ -304,7 +308,7 @@ export async function runOneTick(ctx) {
     windowFills: ctx.windowMetrics?.fills ?? 0,
   });
 
-  const retryMins = HARD_RISK_LIMITS.scaleInRetryMinutes ?? 3.2;
+  const retryMins = ctx.profile.scaleInRetryMinutes ?? HARD_RISK_LIMITS.scaleInRetryMinutes ?? 3.2;
   ctx.ledger.data.lastRebalAt = (rec.hadRateLimit || rec.incompleteScaleIn)
     ? Date.now() - Math.max(0, ctx.profile.rebalMinutes - retryMins) * 60_000
     : Date.now();

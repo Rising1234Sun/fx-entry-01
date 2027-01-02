@@ -185,16 +185,16 @@ export function getMarketPhase(now = new Date()) {
   const ny = getNyClock(now);
   const m = ny.minsOfDay;
 
-  // Final competition day: Monday 2027-01-04 (staggered 16:15 NY closeout before F1-F8)
+  // Final competition day: Monday 2027-01-04 (16:20 NY closeout on lean 7-bot fleet -> 35m before 16:55 NY blackout)
   if (ny.dateStr > '2027-01-04' || (ny.dateStr === '2027-01-04' && m >= 16 * 60 + 54)) {
     return { phase: 'RACE_ENDED', canTrade: false, forceFlatten: false, ny };
   }
-  if (ny.dateStr === '2027-01-04' && m >= 16 * 60 + 15) {
+  if (ny.dateStr === '2027-01-04' && m >= 16 * 60 + 20) {
     return { phase: 'FINAL_CLOSEOUT', canTrade: true, forceFlatten: true, ny };
   }
 
-  // New Year's Eve closeout + 72h holiday/weekend closure: Thu 2026-12-31 16:15 NY .. Sun 2027-01-03 17:16 NY
-  if (ny.dateStr === '2026-12-31' && m >= 16 * 60 + 15 && m <= 16 * 60 + 53) {
+  // New Year's Eve closeout + 72h holiday/weekend closure: Thu 2026-12-31 15:50 NY .. Sun 2027-01-03 17:16 NY
+  if (ny.dateStr === '2026-12-31' && m >= 15 * 60 + 50 && m <= 16 * 60 + 53) {
     return { phase: 'NEW_YEAR_FLATTEN', canTrade: true, forceFlatten: true, ny };
   }
   if (
@@ -571,8 +571,11 @@ export async function reconcileToTargetWeights({
   }
 
   const maxChunkUsd = Math.max(500, equity * HARD_RISK_LIMITS.maxOrderEquityFrac);
-  // Gently lower deadband if nearing Day 4/5 with <10 fills so natural entries complete min_fills gate
-  const deadband = windowFills < HARD_RISK_LIMITS.minWindowFills ? Math.min(profile.deadband, 0.20) : profile.deadband;
+  // Gently lower deadband if nearing Day 4/5 with <10 fills, or when pyramiding into winning days >= +1.5%
+  let deadband = windowFills < HARD_RISK_LIMITS.minWindowFills ? Math.min(profile.deadband, 0.20) : profile.deadband;
+  if (dayReturn >= 0.015 && Number.isFinite(profile.pyramidDeadband)) {
+    deadband = Math.min(deadband, profile.pyramidDeadband);
+  }
 
   // Phase 1: Close or reduce positions first (frees margin & avoids opposite-side overlap)
   const actions = [];
